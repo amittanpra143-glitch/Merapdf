@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{margin:0 0 90px;background:#dfe3e8;font-family:sans-serif}
+header,footer{position:fixed;left:0;right:0;display:flex;gap:8px;padding:10px;background:#12355b;z-index:2}
+header{top:0}footer{bottom:0}
+button,header label{flex:1;padding:12px 4px;border:0;border-radius:6px;background:#fff;color:#12355b;font-size:14px;text-align:center}
+#pages{padding-top:70px}
+.page{position:relative;margin:10px}
+canvas{width:100%;display:block;background:#fff}
+.t{position:absolute;border:1px dashed #1565c0}
+#msg{text-align:center;padding:80px 20px 0}
+#editor{display:none;position:fixed;left:0;right:0;bottom:0;padding:10px;background:#12355b;z-index:3}
+#editor div{display:flex;gap:8px;margin-top:8px}
+textarea{width:100%;box-sizing:border-box;height:30vh;font-size:16px}
+</style>
+</head>
+<body>
+<header>
+  <label>PDF kholo<input id="file" type="file" accept="application/pdf" hidden></label>
+  <button id="save">Export PDF</button>
+</header>
+<div id="msg">PDF kholo, phir box par tap karke text badlo.</div>
+<div id="pages"></div>
+<footer>
+  <button id="addText">Text jodo</button>
+  <button id="addImg">Photo jodo</button>
+  <button id="undo">Undo</button>
+  <input id="img" type="file" accept="image/*" hidden>
+</footer>
+<div id="editor"><textarea id="area"></textarea><div><button id="cancel">Cancel</button><button id="ok">Ho gaya</button></div></div>
+<script src="pdf.min.js"></script>
+<script src="pdf.worker.min.js"></script>
+<script src="pdf-lib.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let original, fileName, pages = [], history = [], mode = null;
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('msg').textContent = 'Khul raha hai...';
+  try {
+    original = new Uint8Array(await f.arrayBuffer());
+    fileName = f.name.replace(/\.pdf$/i, '') + '-edited.pdf';
+    pages = []; history = []; $('pages').innerHTML = '';
+    const pdf = await pdfjsLib.getDocument({data: original.slice()}).promise;
+    for (let n = 1; n <= pdf.numPages; n++) await show(await pdf.getPage(n));
+    $('msg').textContent = '';
+  } catch (err) {
+    $('msg').textContent = 'PDF nahi khuli: ' + err.message;
+  }
+};
+
+async function show(page) {
+  const vp = page.getViewport({scale: 2});
+  const box = document.createElement('div');
+  box.className = 'page';
+  const c = document.createElement('canvas');
+  c.width = vp.width; c.height = vp.height;
+  box.append(c); $('pages').append(box);
+  const ctx = c.getContext('2d', {willReadFrequently: true});
+  await page.render({canvasContext: ctx, viewport: vp}).promise;
+  const base = document.createElement('canvas');
+  base.width = c.width; base.height = c.height;
+  base.getContext('2d').drawImage(c, 0, 0);
+  const p = {c, ctx, base, vp, box, rot: page.rotate, ops: []};
+  pages.push(p);
+  c.onclick = e => place(p, e);
+  for (const b of blocks(await page.getTextContent(), vp)) {
+    const spot = document.createElement('div');
+    spot.className = 't';
+    Object.assign(spot.style, {
+      left: b.x / vp.width * 100 + '%', top: b.y / vp.height * 100 + '%',
+      width: b.w / vp.width * 100 + '%', height: b.h / vp.height * 100 + '%'
+    });
+    spot.onclick = e => {
+      if (mode) return place(p, e);
+      ask(b.text, text => {
+        if (text === b.text) return;
+        const old = b.text; b.text = text;
+        add(p, {x: b.x, y: b.y, ...draw(text, b), cover: {w: b.w, h: b.h, ...colors(p, b)}}, () => b.text = old);
+      });
+    };
+    box.append(spot);
+  }
+}
+
+// Paas ke shabdon se line, aur paas ki lines se paragraph banata hai
+function blocks(content, vp) {
+  const lines = [];
+  for (const it of content.items) {
+    if (!it.str.trim()) continue;
+    const m = pdfjsLib.Util.transform(vp.transform, it.transform);
+    const size = Math.hypot(m[2], m[3]), x = m[4], base = m[5], end = x + it.width * 2;
+    const font = '"' + it.fontName + '",' + content.styles[it.fontName].fontFamily;
+    const l = lines[lines.length - 1];
+    if (l && Math.abs(l.base - base) < size * .4 && x - l.end < size * 1.5 && x >= l.x) {
+      l.text += (x - l.end > size * .2 ? ' ' : '') + it.str;
+      l.end = end;
+    } else lines.push({x, end, base, size, font, text: it.str});
+  }
+  const out = [];
+  for (const l of lines) {
+    const b = out[out.length - 1];
+    const gap = b && l.base - b.last;
+    if (b && gap > 0 && gap < l.size * 1.8 && Math.abs(l.x - b.x) < l.size && Math.abs(l.size - b.size) < 2) {
+      b.lines.push(l); b.last = l.base; b.lh = gap;
+      b.end = Math.max(b.end, l.end);
+    } else out.push({x: l.x, end: l.end, last: l.base, y: l.base - l.size, size: l.size, font: l.font, lh: l.size * 1.25, lines: [l]});
+  }
+  for (const b of out) {
+    b.w = b.end - b.x;
+    b.h = b.last - b.y + b.size * .3;
+    b.text = b.lines.map((l, i) => l.text + (i === b.lines.length - 1 ? '' : (l.end - b.x > b.w * .85 ? ' ' : '\n'))).join('');
+  }
+  return out;
+}
+
+// Background aur text ka rang page se uthata hai
+function colors(p, b) {
+  const d = p.base.getContext('2d').getImageData(b.x, b.y, Math.max(1, b.w), Math.max(1, b.h)).data;
+  const count = {};
+  for (let i = 0; i < d.length; i += 4) {
+    const k = d[i] + ',' + d[i + 1] + ',' + d[i + 2];
+    count[k] = (count[k] || 0) + 1;
+  }
+  const bg = Object.keys(count).sort((a, z) => count[z] - count[a])[0].split(',').map(Number);
+  let ink = bg, far = 0;
+  for (const k in count) {
+    const v = k.split(',').map(Number);
+    const dist = v.reduce((s, n, i) => s + Math.abs(n - bg[i]), 0);
+    if (dist > far && count[k] > 2) { far = dist; ink = v; }
+  }
+  b.color = 'rgb(' + ink + ')';
+  return {bg};
+}
+
+// Text ko lines mein todkar picture banata hai (Hindi bhi chalti hai)
+function draw(text, b) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  const font = b.size * 2 + 'px ' + b.font;
+  x.font = font;
+  const rows = [];
+  for (const para of text.split('\n')) {
+    let row = '';
+    for (const word of para.split(' ')) {
+      const next = row ? row + ' ' + word : word;
+      if (row && b.w && x.measureText(next).width > b.w * 2 + 4) { rows.push(row); row = word; }
+      else row = next;
+    }
+    rows.push(row);
+  }
+  const w = Math.max(1, ...rows.map(r => x.measureText(r).width));
+  c.width = Math.ceil(w); c.height = Math.ceil((b.lh * (rows.length - 1) + b.size * 1.3) * 2);
+  x.font = font; x.fillStyle = b.color || '#000';
+  rows.forEach((r, i) => x.fillText(r, 0, (b.size + i * b.lh) * 2));
+  return {img: c, w: c.width / 2, h: c.height / 2};
+}
+
+function ask(value, done) {
+  $('area').value = value;
+  $('editor').style.display = 'block';
+  $('ok').onclick = () => { $('editor').style.display = 'none'; done($('area').value); };
+  $('cancel').onclick = () => $('editor').style.display = 'none';
+}
+
+function place(p, e) {
+  if (!mode) return;
+  const r = p.c.getBoundingClientRect(), k = p.c.width / r.width;
+  const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+  const m = mode; mode = null; $('msg').textContent = '';
+  if (m === 'text') ask('', t => t && add(p, {x, y, ...draw(t, {size: 24, lh: 30, font: 'sans-serif'})}));
+  else {
+    const w = p.c.width * .4;
+    add(p, {x, y, img: m, w, h: w * m.height / m.width});
+  }
+}
+
+function add(p, op, revert) {
+  p.ops.push(op);
+  history.push({p, revert});
+  paint(p);
+}
+
+function paint(p) {
+  p.ctx.drawImage(p.base, 0, 0);
+  for (const o of p.ops) {
+    if (o.cover) {
+      p.ctx.fillStyle = 'rgb(' + o.cover.bg + ')';
+      p.ctx.fillRect(o.x, o.y, o.cover.w, o.cover.h);
+    }
+    p.ctx.drawImage(o.img, o.x, o.y, o.w, o.h);
+  }
+}
+
+function hint(text) {
+  $('msg').textContent = text;
+  scrollBy(0, 0);
+  alert(text);
+}
+
+$('addText').onclick = () => { mode = 'text'; hint('Jahan text chahiye wahan tap karo'); };
+$('addImg').onclick = () => $('img').click();
+$('img').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas');
+    const k = Math.min(1, 1600 / Math.max(im.width, im.height));
+    c.width = im.width * k; c.height = im.height * k;
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    mode = c; hint('Jahan photo chahiye wahan tap karo');
+  };
+  im.src = URL.createObjectURL(f);
+  e.target.value = '';
+};
+$('undo').onclick = () => {
+  const last = history.pop();
+  if (!last) return;
+  last.p.ops.pop();
+  if (last.revert) last.revert();
+  paint(last.p);
+};
+
+$('save').onclick = async () => {
+  if (!original) return alert('Pehle PDF kholo');
+  try {
+    const doc = await PDFLib.PDFDocument.load(original);
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i], page = doc.getPage(i), rotate = PDFLib.degrees(p.rot);
+      for (const o of p.ops) {
+        const at = (w, h) => { const [x, y] = p.vp.convertToPdfPoint(o.x, o.y + h); return {x, y, width: w / 2, height: h / 2, rotate}; };
+        if (o.cover) {
+          const [r, g, b] = o.cover.bg.map(n => n / 255);
+          page.drawRectangle({...at(o.cover.w, o.cover.h), color: PDFLib.rgb(r, g, b)});
+        }
+        page.drawImage(await doc.embedPng(o.img.toDataURL()), at(o.w, o.h));
+      }
+    }
+    Android.save(await doc.saveAsBase64(), fileName);
+  } catch (err) {
+    alert('Save nahi hua: ' + err.message);
+  }
+};
+</script>
+</body>
+</html>
