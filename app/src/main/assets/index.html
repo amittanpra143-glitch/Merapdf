@@ -2,36 +2,141 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
 <style>
-body{margin:0 0 90px;background:#dfe3e8;font-family:sans-serif}
-header,footer{position:fixed;left:0;right:0;display:flex;gap:8px;padding:10px;background:#12355b;z-index:2}
-header{top:0}footer{bottom:0}
-button,header label{flex:1;padding:12px 4px;border:0;border-radius:6px;background:#fff;color:#12355b;font-size:14px;text-align:center}
-#pages{padding-top:70px}
-.page{position:relative;margin:10px}
-canvas{width:100%;display:block;background:#fff}
-.t{position:absolute;border:1px dashed #1565c0}
-#msg{text-align:center;padding:80px 20px 0}
-#editor{display:none;position:fixed;left:0;right:0;bottom:0;padding:10px;background:#12355b;z-index:3}
-#editor div{display:flex;gap:8px;margin-top:8px}
-textarea{width:100%;box-sizing:border-box;height:30vh;font-size:16px}
+  * { box-sizing: border-box; user-select: none; }
+  body { margin: 0; padding: 56px 0 112px; background: #1e1e1e; font-family: sans-serif; color: #fff; }
+  header {
+    position: fixed; top: 0; left: 0; right: 0; height: 52px;
+    background: #141414; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    border-bottom: 1px solid #333; z-index: 10;
+  }
+  .btn-top, header label {
+    padding: 7px 10px; border: 0; border-radius: 6px; font-size: 13px; font-weight: 600;
+    background: #2b2b2b; color: #fff; display: flex; align-items: center; gap: 5px;
+  }
+  .btn-top svg, header label svg { width: 16px; height: 16px; fill: currentColor; }
+  #save { margin-left: auto; background: #0f766e; color: #fff; }
+  #title { font-size: 13px; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100px; }
+
+  #pages { padding: 8px; }
+  .page { position: relative; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  canvas { width: 100%; display: block; background: #fff; }
+  .t { position: absolute; border: 1px dashed rgba(15, 118, 110, 0.85); background: rgba(15, 118, 110, 0.04); }
+  #msg { text-align: center; padding: 100px 20px; color: #bbb; font-size: 14px; }
+
+  /* Bottom Navigation Bar */
+  #bottom-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; background: #141414;
+    border-top: 1px solid #333; z-index: 10;
+  }
+  .tabs { display: flex; border-bottom: 1px solid #2a2a2a; }
+  .tab {
+    flex: 1; padding: 8px 0; text-align: center; font-size: 12px; color: #888;
+    font-weight: 600; border-bottom: 2px solid transparent;
+  }
+  .tab.active { color: #14b8a6; border-bottom-color: #14b8a6; }
+  .tools { display: flex; gap: 6px; padding: 8px; overflow-x: auto; }
+  .tool-btn {
+    flex: 1; min-width: 74px; padding: 7px 4px; border: 1px solid #333; border-radius: 6px;
+    background: #242424; color: #eee; font-size: 11px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .tool-btn svg { width: 18px; height: 18px; fill: currentColor; }
+  .tool-btn.active { border-color: #14b8a6; background: #0f766e; color: #fff; }
+
+  /* Popups */
+  #editor, #signBox {
+    display: none; position: fixed; left: 0; right: 0; bottom: 0; padding: 12px;
+    background: #1a1a1a; border-top: 2px solid #0f766e; z-index: 20;
+  }
+  textarea {
+    width: 100%; height: 26vh; font-size: 15px; padding: 10px;
+    border-radius: 6px; border: 1px solid #444; background: #262626; color: #fff;
+  }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row button { flex: 1; padding: 11px; border: 0; border-radius: 6px; font-weight: 600; font-size: 14px; }
+  #cancel, #signCancel { background: #333; color: #fff; }
+  #ok, #signOk { background: #0f766e; color: #fff; }
+  #signClear { background: #555; color: #fff; }
+  #signPad { width: 100%; height: 160px; background: #fff; border-radius: 6px; touch-action: none; }
 </style>
 </head>
 <body>
+
 <header>
-  <label>PDF kholo<input id="file" type="file" accept="application/pdf" hidden></label>
-  <button id="save">Export PDF</button>
+  <label>
+    <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>
+    PDF
+    <input id="file" type="file" accept="application/pdf" hidden>
+  </label>
+  <span id="title">Mera PDF</span>
+  <button class="btn-top" id="undo">
+    <svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
+  </button>
+  <button class="btn-top" id="save">
+    <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+    Export
+  </button>
 </header>
-<div id="msg">PDF kholo, phir box par tap karke text badlo.</div>
+
+<div id="msg">Upar "PDF" button par tap karo aur apni PDF kholo.</div>
 <div id="pages"></div>
-<footer>
-  <button id="addText">Text jodo</button>
-  <button id="addImg">Photo jodo</button>
-  <button id="undo">Undo</button>
-  <input id="img" type="file" accept="image/*" hidden>
-</footer>
-<div id="editor"><textarea id="area"></textarea><div><button id="cancel">Cancel</button><button id="ok">Ho gaya</button></div></div>
+
+<div id="bottom-bar">
+  <div class="tabs">
+    <div class="tab active" id="tabEdit">Edit</div>
+    <div class="tab" id="tabSign">Fill & Sign</div>
+  </div>
+  <div class="tools" id="toolsEdit">
+    <button class="tool-btn" id="addText">
+      <svg viewBox="0 0 24 24"><path d="M5 4v3h5.5v12h3V7H19V4z"/></svg>
+      Text jodo
+    </button>
+    <button class="tool-btn" id="addImg">
+      <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+      Photo jodo
+    </button>
+    <button class="tool-btn" id="addHighlight">
+      <svg viewBox="0 0 24 24"><path d="M6 14l3 3v5h6v-5l3-3V9H6v5zm5-12h2v3h-2V2zM3.5 5.88l1.41-1.41 2.12 2.12L5.62 8 3.5 5.88zm13.46.71l2.12-2.12 1.41 1.41L18.38 8l-1.42-1.41z"/></svg>
+      Highlight
+    </button>
+    <input id="img" type="file" accept="image/*" hidden>
+  </div>
+  <div class="tools" id="toolsSign" style="display:none">
+    <button class="tool-btn" id="openSign">
+      <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1.003 1.003 0 0 0 0-1.42l-2.34-2.34a1.003 1.003 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.84-1.82z"/></svg>
+      Sign jodo
+    </button>
+    <button class="tool-btn" id="addTick">
+      <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+      Tick lagao
+    </button>
+    <button class="tool-btn" id="addDate">
+      <svg viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11z"/></svg>
+      Aaj ki Date
+    </button>
+  </div>
+</div>
+
+<div id="editor">
+  <textarea id="area" placeholder="Yahan text likho..."></textarea>
+  <div class="row">
+    <button id="cancel">Cancel</button>
+    <button id="ok">Ho gaya</button>
+  </div>
+</div>
+
+<div id="signBox">
+  <div style="font-size:13px;color:#ccc;margin-bottom:6px">Neeche safed jagah par ungli se signature karo:</div>
+  <canvas id="signPad" width="600" height="240"></canvas>
+  <div class="row">
+    <button id="signCancel">Cancel</button>
+    <button id="signClear">Saaf karo</button>
+    <button id="signOk">Use Sign</button>
+  </div>
+</div>
+
 <script src="pdf.min.js"></script>
 <script src="pdf.worker.min.js"></script>
 <script src="pdf-lib.min.js"></script>
@@ -39,18 +144,37 @@ textarea{width:100%;box-sizing:border-box;height:30vh;font-size:16px}
 const $ = id => document.getElementById(id);
 let original, fileName, pages = [], history = [], mode = null;
 
+function setMode(m, btn, tip) {
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  if (mode === m) { mode = null; return; }
+  mode = m;
+  if (btn) btn.classList.add('active');
+  if (tip) alert(tip);
+}
+
+$('tabEdit').onclick = () => {
+  $('tabEdit').classList.add('active'); $('tabSign').classList.remove('active');
+  $('toolsEdit').style.display = 'flex'; $('toolsSign').style.display = 'none';
+};
+$('tabSign').onclick = () => {
+  $('tabSign').classList.add('active'); $('tabEdit').classList.remove('active');
+  $('toolsSign').style.display = 'flex'; $('toolsEdit').style.display = 'none';
+};
+
 $('file').onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
-  $('msg').textContent = 'Khul raha hai...';
+  $('msg').textContent = 'PDF khul rahi hai...';
+  $('title').textContent = f.name;
   try {
     original = new Uint8Array(await f.arrayBuffer());
     fileName = f.name.replace(/\.pdf$/i, '') + '-edited.pdf';
     pages = []; history = []; $('pages').innerHTML = '';
     const pdf = await pdfjsLib.getDocument({data: original.slice()}).promise;
     for (let n = 1; n <= pdf.numPages; n++) await show(await pdf.getPage(n));
-    $('msg').textContent = '';
+    $('msg').style.display = 'none';
   } catch (err) {
+    $('msg').style.display = 'block';
     $('msg').textContent = 'PDF nahi khuli: ' + err.message;
   }
 };
@@ -89,7 +213,6 @@ async function show(page) {
   }
 }
 
-// Paas ke shabdon se line, aur paas ki lines se paragraph banata hai
 function blocks(content, vp) {
   const lines = [];
   for (const it of content.items) {
@@ -120,7 +243,6 @@ function blocks(content, vp) {
   return out;
 }
 
-// Background aur text ka rang page se uthata hai
 function colors(p, b) {
   const d = p.base.getContext('2d').getImageData(b.x, b.y, Math.max(1, b.w), Math.max(1, b.h)).data;
   const count = {};
@@ -139,7 +261,6 @@ function colors(p, b) {
   return {bg};
 }
 
-// Text ko lines mein todkar picture banata hai (Hindi bhi chalti hai)
 function draw(text, b) {
   const c = document.createElement('canvas'), x = c.getContext('2d');
   const font = b.size * 2 + 'px ' + b.font;
@@ -172,18 +293,26 @@ function place(p, e) {
   if (!mode) return;
   const r = p.c.getBoundingClientRect(), k = p.c.width / r.width;
   const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
-  const m = mode; mode = null; $('msg').textContent = '';
+  const m = mode; mode = null;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+
   if (m === 'text') ask('', t => t && add(p, {x, y, ...draw(t, {size: 24, lh: 30, font: 'sans-serif'})}));
-  else {
-    const w = p.c.width * .4;
+  else if (m === 'tick') add(p, {x, y, ...draw('✓', {size: 36, lh: 40, font: 'sans-serif', color: '#0f766e'})});
+  else if (m === 'date') {
+    const d = new Date().toLocaleDateString('en-IN');
+    add(p, {x, y, ...draw(d, {size: 20, lh: 24, font: 'sans-serif', color: '#111'})});
+  } else if (m === 'highlight') {
+    const c = document.createElement('canvas'); c.width = 240; c.height = 36;
+    const ctx = c.getContext('2d'); ctx.fillStyle = 'rgba(255, 235, 59, 0.45)'; ctx.fillRect(0, 0, 240, 36);
+    add(p, {x: x - 60, y: y - 18, img: c, w: 240, h: 36});
+  } else {
+    const w = p.c.width * .35;
     add(p, {x, y, img: m, w, h: w * m.height / m.width});
   }
 }
 
 function add(p, op, revert) {
-  p.ops.push(op);
-  history.push({p, revert});
-  paint(p);
+  p.ops.push(op); history.push({p, revert}); paint(p);
 }
 
 function paint(p) {
@@ -197,34 +326,48 @@ function paint(p) {
   }
 }
 
-function hint(text) {
-  $('msg').textContent = text;
-  scrollBy(0, 0);
-  alert(text);
-}
-
-$('addText').onclick = () => { mode = 'text'; hint('Jahan text chahiye wahan tap karo'); };
+$('addText').onclick = function() { setMode('text', this, 'Jahan text jodo, wahan tap karo'); };
+$('addHighlight').onclick = function() { setMode('highlight', this, 'Jahan yellow highlight chahiye, wahan tap karo'); };
+$('addTick').onclick = function() { setMode('tick', this, 'Jahan ✓ tick lagana hai, wahan tap karo'); };
+$('addDate').onclick = function() { setMode('date', this, 'Jahan aaj ki date chahiye, wahan tap karo'); };
 $('addImg').onclick = () => $('img').click();
 $('img').onchange = e => {
-  const f = e.target.files[0];
-  if (!f) return;
+  const f = e.target.files[0]; if (!f) return;
   const im = new Image();
   im.onload = () => {
     const c = document.createElement('canvas');
     const k = Math.min(1, 1600 / Math.max(im.width, im.height));
     c.width = im.width * k; c.height = im.height * k;
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    mode = c; hint('Jahan photo chahiye wahan tap karo');
+    mode = c; alert('Jahan photo chahiye wahan tap karo');
   };
-  im.src = URL.createObjectURL(f);
-  e.target.value = '';
+  im.src = URL.createObjectURL(f); e.target.value = '';
 };
+
+const sPad = $('signPad'), sCtx = sPad.getContext('2d');
+let drawing = false;
+sCtx.lineWidth = 4; sCtx.lineCap = 'round'; sCtx.strokeStyle = '#000';
+const getPos = e => {
+  const r = sPad.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return { x: (t.clientX - r.left) * (sPad.width / r.width), y: (t.clientY - r.top) * (sPad.height / r.height) };
+};
+sPad.onpointerdown = e => { drawing = true; const p = getPos(e); sCtx.beginPath(); sCtx.moveTo(p.x, p.y); };
+sPad.onpointermove = e => { if (!drawing) return; const p = getPos(e); sCtx.lineTo(p.x, p.y); sCtx.stroke(); };
+sPad.onpointerup = () => drawing = false;
+$('openSign').onclick = () => { sCtx.clearRect(0, 0, sPad.width, sPad.height); $('signBox').style.display = 'block'; };
+$('signCancel').onclick = () => $('signBox').style.display = 'none';
+$('signClear').onclick = () => sCtx.clearRect(0, 0, sPad.width, sPad.height);
+$('signOk').onclick = () => {
+  const c = document.createElement('canvas'); c.width = sPad.width; c.height = sPad.height;
+  c.getContext('2d').drawImage(sPad, 0, 0);
+  $('signBox').style.display = 'none';
+  mode = c; alert('Jahan signature chipkana hai, wahan tap karo');
+};
+
 $('undo').onclick = () => {
-  const last = history.pop();
-  if (!last) return;
-  last.p.ops.pop();
-  if (last.revert) last.revert();
-  paint(last.p);
+  const last = history.pop(); if (!last) return;
+  last.p.ops.pop(); if (last.revert) last.revert(); paint(last.p);
 };
 
 $('save').onclick = async () => {
